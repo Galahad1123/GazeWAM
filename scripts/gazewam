@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export GAZEWAM_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+config="${GAZEWAM_PATHS_FILE:-${GAZEWAM_ROOT}/configs/paths.env}"
+if [[ -f "$config" ]]; then source "$config"; fi
+export PYTHONPATH="${GAZEWAM_ROOT}${PYTHONPATH:+:${PYTHONPATH}}"
+export PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
+export HF_ENDPOINT="${HF_ENDPOINT:-https://hf-mirror.com}"
+export NO_PROXY="${NO_PROXY:+${NO_PROXY},}localhost,127.0.0.1"
+cd "$GAZEWAM_ROOT"
+exec "${BOOTSTRAP_PYTHON:-python3}" -m gazewam.cli "$@"

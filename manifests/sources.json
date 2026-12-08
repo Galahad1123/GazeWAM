@@ -1,0 +1,15 @@
+{
+  "vpp2": {
+    "repository": "https://github.com/roboterax/video-prediction-policy-2.git",
+    "revision": "a103a1e1784d3e45014549a82238894d3ed85959",
+    "local_changes": []
+  },
+  "libero": {
+    "repository": "https://github.com/Lifelong-Robot-Learning/LIBERO.git",
+    "revision": "8f1084e3132a39270c3a13ebe37270a43ece2a01",
+    "local_changes": [
+      "torch.load(weights_only=False)",
+      "empty libero/__init__.py"
+    ]
+  }
+}

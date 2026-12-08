@@ -1,0 +1,7 @@
+{
+  "variant": "A",
+  "micro": 2,
+  "steps": 475,
+  "effective_batch": 16,
+  "description": "Historical full-500 A/B training configuration; training steps may be overridden. Evaluation uses 10 episodes/task and 700 controls."
+}

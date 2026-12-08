@@ -1,0 +1,34 @@
+# Runtime outputs and local configuration
+/workspace/
+/results/
+/artifacts/
+/.venv*/
+/configs/paths.env
+/annotation/source_demos/
+/annotation/pilot*/
+/annotation/libero_config/
+/third_party/libero/libero/libero/assets
+/third_party/libero/libero/datasets/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+/build/
+/dist/
+*.log
+*.partial
+*.tmp
+*.pt
+*.pth
+*.safetensors
+*.h5
+*.hdf5
+*.mp4
+*.npz
+.env
+/evaluation/openwam_local_paths.yaml
+/configs/vpp2_focus/local_environment.freeze.txt
+
+# Historical annotation benchmark outputs and exploratory images
+/annotation/benchmark_*/
+/annotation/probe*.png

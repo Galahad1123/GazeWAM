@@ -1,0 +1,82 @@
+{
+  "huggingface": {
+    "repo": "Haodong082399/VPP2",
+    "revision": "04824ddb3aae11f13db50984ed7d540c3b77dd9f"
+  },
+  "modelscope": {
+    "repo": "haodong123/VPP2",
+    "revision": "c90696675d5799eded08eaa1efd16662cabef5be"
+  },
+  "files": [
+    {
+      "path": "checkpoints/Wan2.1-I2V-14B-480P/LICENSE.txt",
+      "size": 11357,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "checkpoints/Wan2.1-I2V-14B-480P/Wan2.1_VAE.pth",
+      "size": 507609880,
+      "sha256": "38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981"
+    },
+    {
+      "path": "checkpoints/Wan2.1-I2V-14B-480P/config.json",
+      "size": 250,
+      "sha256": "b715e6ed094566c73a05e99129105683ff4362af6a783a17dc0dd32884a5d4a7"
+    },
+    {
+      "path": "checkpoints/Wan2.1-I2V-14B-480P/google/umt5-xxl/special_tokens_map.json",
+      "size": 6623,
+      "sha256": "7b8a9f5040adb67b5805abdfd42c1f8d0f3d0e711f10726580eb3789cd0ad61d"
+    },
+    {
+      "path": "checkpoints/Wan2.1-I2V-14B-480P/google/umt5-xxl/spiece.model",
+      "size": 4548313,
+      "sha256": "e3909a67b780650b35cf529ac782ad2b6b26e6d1f849d3fbb6a872905f452458"
+    },
+    {
+      "path": "checkpoints/Wan2.1-I2V-14B-480P/google/umt5-xxl/tokenizer.json",
+      "size": 16837417,
+      "sha256": "6e197b4d3dbd71da14b4eb255f4fa91c9c1f2068b20a2de2472967ca3d22602b"
+    },
+    {
+      "path": "checkpoints/Wan2.1-I2V-14B-480P/google/umt5-xxl/tokenizer_config.json",
+      "size": 61728,
+      "sha256": "ed9a3a8b0faa71a70a32847e0435fe036e6e112d4df4edb7bb48a921e344dc05"
+    },
+    {
+      "path": "checkpoints/Wan2.1-I2V-14B-480P/models_clip_open-clip-xlm-roberta-large-vit-huge-14.pth",
+      "size": 4772359047,
+      "sha256": "628c9998b613391f193eb67ff68da9667d75f492911e4eb3decf23460a158c38"
+    },
+    {
+      "path": "checkpoints/Wan2.1-I2V-14B-480P/models_t5_umt5-xxl-enc-bf16.pth",
+      "size": 11361920418,
+      "sha256": "7cace0da2b446bbbbc57d031ab6cf163a3d59b366da94e5afe36745b746fd81d"
+    },
+    {
+      "path": "checkpoints/libero/README.md",
+      "size": 301,
+      "sha256": "a1803a361366006275a5b58e1afa104c36fb3cec8422fa28c63db962aab2434e"
+    },
+    {
+      "path": "checkpoints/libero/action_step030000.pt",
+      "size": 1859035247,
+      "sha256": "76725f3cd2e7d648276c86725dfa344c6f5981ff48d9b77afea2e85d05b208ef"
+    },
+    {
+      "path": "checkpoints/libero/dataset_stats.json",
+      "size": 40964,
+      "sha256": "4717a109760fcd1d504c7d301ff95106b14446a89b019a026427ddbbcc866d1b"
+    },
+    {
+      "path": "checkpoints/libero/manifest.json",
+      "size": 1398,
+      "sha256": "b86cfbb904082028f5fd033f0e0e91b87ca2fedf5800dc0b7faa5575e051a538"
+    },
+    {
+      "path": "checkpoints/libero/video_step010000.pt",
+      "size": 32789968889,
+      "sha256": "7f7a08073facfd08037801a83ba60ee45cf386599a47679fc91b11ccbdeb15ba"
+    }
+  ]
+}

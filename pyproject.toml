@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gazewam"
+version = "0.1.0"
+description = "Focus-video adaptation and LIBERO experiments"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["gazewam*", "training*"]
+exclude = ["third_party*", "workspace*", "results*"]
