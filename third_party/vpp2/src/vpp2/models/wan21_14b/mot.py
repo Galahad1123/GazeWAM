@@ -12,6 +12,8 @@ logger = get_logger(__name__)
 
 
 class MoT(nn.Module):
+    supports_roi_auxiliary_cache = True
+
     def __init__(
         self,
         mixtures: Dict[str, nn.Module],
@@ -806,6 +808,24 @@ class MoT(nn.Module):
                 mixed_slice=mixed,
                 context_payload=action_context_payload,
             )
+            if hasattr(block, "roi_auxiliary"):
+                if self.use_video_tokens or self.use_fixed_video_layers is not None or clean_cache_enabled:
+                    raise ValueError("ROI auxiliary attention requires direct, unsplit video K/V")
+                # Keep the original mixed attention and post-block intact.
+                # Bind all inputs explicitly for safe backward recomputation;
+                # do not read mutable model-level caches from a checkpoint closure.
+                aux_visible = action_attention_mask[..., :video_seq_len]
+                def auxiliary(q, rk, rv, rm, visible, module=block.roi_auxiliary):
+                    return module(q, {"roi_k": rk, "roi_v": rv, "roi_mask": rm}, visible)
+                aux_args = (q_action, layer_cache["roi_k"], layer_cache["roi_v"],
+                            layer_cache["roi_mask"], aux_visible)
+                if use_gradient_checkpointing and self.training:
+                    extra = torch.utils.checkpoint.checkpoint(auxiliary, *aux_args, use_reentrant=False)
+                else:
+                    extra = auxiliary(*aux_args)
+                # Query normalization may produce FP32 even when the original
+                # residual is BF16. Do not promote the baseline hidden state.
+                x = x + extra.to(x.dtype)
         return x
 
     def forward(

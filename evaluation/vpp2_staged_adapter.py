@@ -4,7 +4,7 @@ import torch
 from hydra.utils import instantiate
 
 from vpp2_adapt_adapter import Policy as JointPolicy
-from training.vpp2_staged.models import build_action, check_payload, CACHE_RECIPE
+from training.vpp2_staged.models import build_action, check_payload
 from training.vpp2_adapt.core import WEIGHTS
 from vpp2.datasets.lerobot.utils.normalizer import load_dataset_stats_from_json
 
@@ -16,6 +16,7 @@ class Policy(JointPolicy):
         payload = torch.load(self.checkpoint, map_location='cpu', weights_only=False, mmap=True)
         self.variant, self.step = payload['variant'], payload['step']
         check_payload(payload, self.variant, 'action')
+        self.cache_recipe = dict(payload['cache_recipe'])
         self.model, self.roi_head, self.cache, cfg = build_action(self.variant, payload)
         self.model.eval().requires_grad_(False)
         self.processor = instantiate(cfg.data.train.processor).eval()
@@ -32,5 +33,5 @@ class Policy(JointPolicy):
         result = super().metadata()
         result.update(training='staged', video_forwards=1 if self.variant == 'A' else 5,
                       video_full_forwards=1, video_roi_forwards=0 if self.variant == 'A' else 4,
-                      cache_recipe=dict(CACHE_RECIPE))
+                      cache_recipe=self.cache_recipe)
         return result

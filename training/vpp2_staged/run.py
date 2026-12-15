@@ -30,8 +30,8 @@ from training.vpp2_focus.run import write_json, lr_factor
 from training.vpp2_focus.roi_heads import overlap
 from .cache import first_frame_cache, predict_box, video_cache
 from .data import Dataset
-from .models import (CACHE_RECIPE, build_video, build_action, snapshot, restore,
-                     check_payload, training_mode)
+from .models import (build_video, build_action, snapshot, restore,
+                     check_payload, training_mode, cache_recipe, payload_conditioning)
 
 
 def parser():
@@ -41,6 +41,8 @@ def parser():
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--video-checkpoint', type=Path, help='Stage-video weights; required for a NEW action run')
     p.add_argument('--resume', type=Path, help='Full resume.pt from this stage/output')
+    p.add_argument('--action-conditioning', choices=('replace', 'first-plus-roi'), default=None,
+                   help='B/action: preserve full first KV and add gated ROI refinement; default keeps legacy mode or resumed recipe')
     p.add_argument('--steps', type=int, default=2000)
     p.add_argument('--schedule-steps', type=int, default=2000)
     p.add_argument('--warmup', type=int, default=100)
@@ -108,6 +110,11 @@ def run(args, acc):
     video_payload = load(args.video_checkpoint) if args.video_checkpoint else None
     if video_payload is not None:
         check_payload(video_payload, args.variant, 'video')
+    conditioning = args.action_conditioning or (payload_conditioning(saved) if saved else 'replace')
+    if conditioning == 'first-plus-roi' and (args.stage != 'action' or args.variant != 'B'):
+        raise ValueError('--action-conditioning first-plus-roi requires --stage action --variant B')
+    if saved and payload_conditioning(saved) != conditioning:
+        raise ValueError('Cannot change action conditioning on resume')
     source_hash = (digest(args.video_checkpoint) if args.video_checkpoint else
                    saved['recipe']['video_checkpoint_sha256'] if saved else None)
     code_paths = list(Path(__file__).parent.glob('*.py')) + [
@@ -118,12 +125,13 @@ def run(args, acc):
                   global_batch=args.global_batch, world_size=acc.num_processes,
                   lr=args.lr, roi_lr=args.roi_lr, warmup=args.warmup,
                   schedule_steps=args.schedule_steps, seed=args.seed, capacity_roi=args.capacity_roi,
-                  video_checkpoint_sha256=source_hash, cache_recipe=dict(CACHE_RECIPE),
+                  video_checkpoint_sha256=source_hash, cache_recipe=cache_recipe(conditioning),
                   video_initialization='libero/video_step010000.pt',
                   action_initialization='libero/action_step030000.pt',
                   dataset_sha256=digest(P.FOCUS_DATASET / 'episodes.jsonl'),
                   weights_manifest_sha256=digest(P.ROOT / 'manifests/vpp2_weights.json'),
                   vpp2_revision=P.source_revision(P.VPP2_REPO), torch=torch.__version__,
+                  vpp2_mot_sha256=digest(P.VPP2_REPO / 'src/vpp2/models/wan21_14b/mot.py'),
                   implementation_sha256={str(p.relative_to(P.ROOT)): digest(p) for p in sorted(code_paths)})
     if saved:
         validate_resume(saved, recipe)
@@ -158,7 +166,7 @@ def run(args, acc):
                 return 5 * F.l1_loss(box, target) + 2 * (1 - giou).mean()
             groups.append(list(head.parameters())); names.append('roi_head'); funcs.append(roi_loss)
     else:
-        model, head, cache, _ = build_action(args.variant, saved or video_payload)
+        model, head, cache, _ = build_action(args.variant, saved or video_payload, conditioning)
         cache.full_focus_stress = args.capacity_roi == 'full-focus'
         groups = [list(model.action_expert.parameters()) + list(model.proprio_encoder.parameters())]
         names = ['action_full']; funcs = [lambda batch: model.training_loss(batch)[0]]
@@ -265,6 +273,9 @@ def run(args, acc):
                       global_batch=args.global_batch, world_size=acc.num_processes,
                       micro=args.micro, accumulation=accumulation,
                       lr=[opt.param_groups[0]['lr'] for opt in optimizers], cache=cache.last if cache else None)
+        if conditioning == 'first-plus-roi':
+            record['auxiliary_gates'] = [float(b.roi_auxiliary.gate.detach().tanh())
+                                         for b in model.action_expert.blocks]
         if roi_rows:
             means = acc.reduce(torch.tensor(np.mean(roi_rows, axis=0), device=device), reduction='mean').tolist()
             record['roi_training_metrics'] = dict(zip(('iou', 'coverage', 'area'), means))
@@ -292,14 +303,19 @@ def run(args, acc):
         batch = default_collate([ds[order[acc.process_index]]])
         with torch.no_grad(), acc.autocast():
             if args.stage == 'action':
-                result = model.infer_action(prompt=None, input_image=batch['video'][:, :, 0].to(device),
-                    proprio=batch['proprio'][:, 0], context=batch['context'], context_mask=batch['context_mask'],
-                    action_horizon=32, num_inference_steps=10, sigma_shift=5., seed=42, video_seed=43,
-                    rand_device='cpu', num_video_frames=17)
+                timings = []
+                for _ in range(3):
+                    torch.cuda.synchronize(); inference_start = time.monotonic()
+                    result = model.infer_action(prompt=None, input_image=batch['video'][:, :, 0].to(device),
+                        proprio=batch['proprio'][:, 0], context=batch['context'], context_mask=batch['context_mask'],
+                        action_horizon=32, num_inference_steps=10, sigma_shift=5., seed=42, video_seed=43,
+                        rand_device='cpu', num_video_frames=17)
+                    torch.cuda.synchronize(); timings.append(time.monotonic() - inference_start)
                 if result['action'].shape != (32, 7) and result['action'].shape != (1, 32, 7):
                     raise RuntimeError('Unexpected action shape')
                 if not torch.isfinite(result['action']).all(): raise RuntimeError('Nonfinite inference action')
-                probe = dict(reload_exact=True, action_finite=True, cache=cache.last)
+                probe = dict(reload_exact=True, action_finite=True, cache=cache.last,
+                             inference_seconds=timings, warm_inference_median_seconds=statistics.median(timings[1:]))
             elif head is not None:
                 entries, info = first_frame_cache(model, batch)
                 box = predict_box(head, entries[-1]['k'], entries[-1]['v'])
@@ -343,6 +359,8 @@ def main():
         p.error('A new action run requires --video-checkpoint from stage video')
     if args.stage == 'video' and args.video_checkpoint:
         p.error('Use --resume to continue stage video')
+    if args.action_conditioning == 'first-plus-roi' and (args.stage != 'action' or args.variant != 'B'):
+        p.error('--action-conditioning first-plus-roi requires --stage action --variant B')
     try: n = accumulation_steps(args.global_batch, args.micro, args.expected_world_size)
     except ValueError as error: p.error(str(error))
     accelerator = Accelerator(mixed_precision='bf16',

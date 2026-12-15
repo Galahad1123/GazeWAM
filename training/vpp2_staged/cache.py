@@ -38,7 +38,7 @@ def focus_indices(box, halo=1):
 @torch.no_grad()
 def video_cache(dit, scheduler, latents, context, context_mask, condition_latents,
                 clip_fea, *, head=None, steps=1, halo=1, active_override=None,
-                full_focus=False):
+                full_focus=False, conditioning='replace'):
     """Full passes support batching; sparse caches retain independent sample ROIs.
 
 Five-pass caches are built sample by sample, then used by a genuinely batched
@@ -46,6 +46,10 @@ Action forward/backward. This avoids padding/union masks changing ROI semantics.
 active_override is for equivalence tests. full_focus is a capacity stress mode.
 """
     batch_size = latents.shape[0]
+    if conditioning not in ('replace', 'first-plus-roi'):
+        raise ValueError('Unknown action conditioning mode')
+    if conditioning == 'first-plus-roi' and steps != 5:
+        raise ValueError('Auxiliary ROI conditioning requires five passes')
     if batch_size < 1 or steps not in (1, 5):
         raise ValueError('Cache requires a positive batch and 1 or 5 video forwards')
     if full_focus and steps != 5:
@@ -66,18 +70,19 @@ active_override is for equivalence tests. full_focus is a capacity stress mode.
             entries, report = video_cache(
                 dit, scheduler, latents[index:index + 1], sample(context, index),
                 sample(context_mask, index), sample(condition_latents, index), sample(clip_fea, index),
-                head=head, steps=steps, halo=halo, active_override=override, full_focus=full_focus)
+                head=head, steps=steps, halo=halo, active_override=override, full_focus=full_focus,
+                conditioning=conditioning)
             if merged is None:
                 merged = [{key: value.new_empty((batch_size, *value.shape[1:]))
                            for key, value in entry.items()} for entry in entries]
             for destination, entry in zip(merged, entries):
-                for key in ('k', 'v'):
+                for key in entry:
                     destination[key][index:index + 1].copy_(entry[key])
             reports.append(report)
             del entries, entry
         return merged, dict(forwards=steps * batch_size, forwards_per_sample=steps,
                             batch_size=batch_size, execution='independent_video_caches_batched_action',
-                            per_sample=reports, full_focus_stress=full_focus)
+                            per_sample=reports, full_focus_stress=full_focus, conditioning=conditioning)
     box_result = []
 
     def select(k, v):
@@ -99,18 +104,32 @@ active_override is for equivalence tests. full_focus is a capacity stress mode.
             num_inference_steps=steps, device=latents.device,
             dtype=latents.dtype, shift_override=3.)
         with RegionRefresh(dit, selector) as refresh:
+            first = None
             for index, (t, delta) in enumerate(zip(ts, deltas)):
                 prediction = dit(x=latents, timestep=t.reshape(1), context=context,
                                  context_mask=context_mask, condition_latents=condition_latents,
                                  clip_fea=clip_fea)
+                if index == 0 and conditioning == 'first-plus-roi':
+                    # RAS mutates its cache in-place on later steps. Own a full,
+                    # independent first-pass copy before any sparse refresh.
+                    first = [dict(k=refresh.cache[i][0].clone(), v=refresh.cache[i][1].clone())
+                             for i in range(len(dit.blocks))]
                 # We need the last forward's K/V, not an unused final latent update.
                 if index + 1 < steps:
                     latents = scheduler.step(prediction, delta, latents)
             cache = [dict(k=refresh.cache[i][0], v=refresh.cache[i][1])
                      for i in range(len(dit.blocks))]
+            if first is not None:
+                roi = torch.zeros(cache[0]['k'].shape[:2], device=latents.device, dtype=torch.bool)
+                roi[:, refresh.active] = True
+                for original, refined in zip(first, cache):
+                    original.update(roi_k=refined['k'].masked_fill_(~roi[..., None], 0),
+                                    roi_v=refined['v'].masked_fill_(~roi[..., None], 0),
+                                    roi_mask=roi)
+                cache = first
             trace = [dict(row) for row in refresh.trace]
         return cache, dict(forwards=steps, trace=trace, batch_size=batch_size,
-                           full_focus_stress=full_focus,
+                           full_focus_stress=full_focus, conditioning=conditioning,
                            roi_box=box_result[0] if box_result else None)
     finally:
         dit.train(was_training); dit.use_gradient_checkpointing = checkpointing
@@ -135,7 +154,7 @@ def first_frame_cache(video, batch):
 
 class ActionCache:
     """Install on the action model so training and infer_action share this route."""
-    def __init__(self, model, variant, head=None, halo=1):
+    def __init__(self, model, variant, head=None, halo=1, conditioning='replace'):
         if variant not in ('A', 'B') or (variant == 'B' and head is None):
             raise ValueError('B requires a Query Head')
         if model.mot.use_video_tokens or model.mot.use_fixed_video_layers is not None:
@@ -144,6 +163,9 @@ class ActionCache:
         self.variant = variant
         self.head = head
         self.halo = halo
+        if conditioning == 'first-plus-roi' and variant != 'B':
+            raise ValueError('Auxiliary ROI conditioning is only supported for B')
+        self.conditioning = conditioning
         self.full_focus_stress = False
         self.calls = 0
         self.last = None
@@ -173,7 +195,7 @@ class ActionCache:
             self.model.video_expert, self.model.infer_video_scheduler, latents,
             context[:, :128], context_mask[:, :128], condition_latents, clip_fea,
             head=self.head, steps=1 if self.variant == 'A' else 5, halo=self.halo,
-            full_focus=self.full_focus_stress)
+            full_focus=self.full_focus_stress, conditioning=self.conditioning)
         self.calls += 1
         seq = cache[0]['k'].shape[1]
         visible = self.model.action_visible_video_frames if action_visible_video_frames is None else action_visible_video_frames
