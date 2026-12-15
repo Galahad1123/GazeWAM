@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+export GAZEWAM_PATHS_FILE="$root/configs/paths.cu128.env"
+# Also use the persisted interpreter for the initial launcher process.
+export GAZEWAM_ROOT="$root"
+source "$GAZEWAM_PATHS_FILE"
+exec "$root/scripts/gazewam" "$@"

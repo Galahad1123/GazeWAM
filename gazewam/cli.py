@@ -77,7 +77,11 @@ def main():
     if len(sys.argv)>2 and sys.argv[1] in ('policy','sim'):
         args=sys.argv[2:]
         if args[0]=='--':args=args[1:]
-        run([P.POLICY_PYTHON if sys.argv[1]=='policy' else P.SIM_PYTHON,*args]);return
+        try:
+            run([P.POLICY_PYTHON if sys.argv[1]=='policy' else P.SIM_PYTHON,*args])
+        except subprocess.CalledProcessError as error:
+            raise SystemExit(error.returncode if error.returncode >= 0 else 128 - error.returncode) from None
+        return
     p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest='command',required=True)
     b=s.add_parser('bootstrap');b.add_argument('--only',choices=['all','policy','sim'],default='all');b.add_argument('--dry-run',action='store_true')
     d=s.add_parser('download');d.add_argument('--only',choices=['all','weights','libero'],default='all');d.add_argument('--verify-only',action='store_true')
